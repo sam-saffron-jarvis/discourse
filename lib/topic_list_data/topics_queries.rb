@@ -48,6 +48,10 @@ module TopicListData
       ORDER BY p.pinned DESC, CASE WHEN p.pinned THEN p.pinned_at ELSE p.bumped_at END DESC
     SQL
 
+    Latest.row do
+      def private_message? = false # Latest never selects private messages.
+    end
+
     Latest.optional :restricted_categories, <<~SQL
       AND (t.category_id = ANY(:allowed_categories) OR NOT EXISTS (
         SELECT 1 FROM categories c WHERE c.id = t.category_id
@@ -123,7 +127,7 @@ module TopicListData
     SQL
 
     TopicTags = many <<~SQL
-      SELECT tt.topic_id, t.id, t.name, t.slug, t.description, t.description_cooked
+      SELECT tt.topic_id, t.id, t.name, t.slug, t.description, t.staff_topic_count, t.public_topic_count
       FROM topic_tags tt JOIN tags t ON t.id = tt.tag_id
       WHERE tt.topic_id = ANY(:ids)
     SQL

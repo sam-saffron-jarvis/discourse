@@ -49,6 +49,7 @@ module TopicListData
     def nested_topic?(topic) = nested_topic_ids.include?(topic.id)
     def translated_topic?(_topic) = false # Localized lists are not supported by this source.
     def group_ids = viewer.belonging_to_group_ids
+    def theme_modifiers = guardian.topic_list_theme_modifiers
 
     def plugin_fields(topic)
       @extensions.each_with_object({}) do |(extension, by_topic), fields|
@@ -93,7 +94,12 @@ module TopicListData
 
     def load_media
       topic_upload_ids = topics.filter_map(&:image_upload_id).uniq
-      upload_ids = (topic_upload_ids + groups.values.filter_map(&:flair_upload_id)).uniq
+      upload_ids = topic_upload_ids + groups.values.filter_map(&:flair_upload_id)
+      if users.key?(Discourse::SYSTEM_USER_ID) && SiteSetting.use_site_small_logo_as_system_avatar
+        logo_id = SiteSetting.current[:logo_small].to_i
+        upload_ids << logo_id if logo_id != Upload::SEEDED_ID_THRESHOLD
+      end
+      upload_ids.uniq!
       @uploads = rows(MediaQueries::Uploads, upload_ids).index_by(&:id)
       @thumbnails_by_upload = rows(MediaQueries::Thumbnails, topic_upload_ids).group_by(&:upload_id)
       optimized_ids = thumbnails_by_upload.values.flatten.filter_map(&:optimized_image_id).uniq

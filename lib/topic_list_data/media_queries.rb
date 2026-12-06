@@ -5,7 +5,7 @@ module TopicListData
     extend Qsql::Queries
 
     Uploads = many <<~SQL
-      SELECT id, url, width, height, thumbnail_width, thumbnail_height, secure, animated, extension
+      SELECT id, url, width, height, filesize, secure
       FROM uploads WHERE id = ANY(:ids)
     SQL
 

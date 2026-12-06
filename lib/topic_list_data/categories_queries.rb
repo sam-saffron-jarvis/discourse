@@ -5,8 +5,10 @@ module TopicListData
     extend Qsql::Queries
 
     PageCategories = many <<~SQL
-      SELECT id, name, slug, color, text_color, parent_category_id, read_restricted
+      SELECT id, name, slug, color, text_color, parent_category_id, read_restricted,
+             style_type, icon, emoji
       FROM categories WHERE id = ANY(:ids)
+        OR id IN (SELECT parent_category_id FROM categories WHERE id = ANY(:ids))
     SQL
 
     CategoryUsers = many <<~SQL

@@ -13,7 +13,7 @@ module TopicListData
       parts << :first_page if page.zero?
       binds = { viewer: viewer.id, per_page:, page_offset: page * per_page }
 
-      unless guardian.is_admin? && !SiteSetting.suppress_secured_categories_from_admin
+      unless Access.all_categories_allowed?(guardian)
         parts << :restricted_categories
         binds[:allowed_categories] = guardian.allowed_category_ids
       end
