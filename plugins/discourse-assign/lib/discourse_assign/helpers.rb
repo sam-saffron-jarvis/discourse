@@ -58,37 +58,47 @@ module DiscourseAssign
       EMPTY_FIELDS = {}.freeze
       Attachment = Struct.new(:can_assign, :assignments)
 
-      def self.load(page)
-        return EMPTY_FIELDS unless SiteSetting.assign_enabled? && page.ids.present?
+      def self.queue(page, pipeline)
+        return if !SiteSetting.assign_enabled?
 
         viewer = page.viewer
-        globally_allowed =
-          AssignmentPermissions.can_assign_globally?(viewer) { viewer.belonging_to_group_ids }
-        scoped_categories =
-          AssignmentPermissions.scoped_category_ids_for_topic_list(page) if viewer &&
-          !globally_allowed
+        globally_allowed = AssignmentPermissions.can_assign_globally?(viewer) { page.group_ids }
+        if viewer && !globally_allowed && page.group_ids.present? && page.category_ids.present?
+          scoped =
+            pipeline.call(
+              TopicListQueries::CategoryAssignGroups,
+              name: AssignmentPermissions::CATEGORY_ADDITIONAL_ASSIGN_ALLOWED_GROUPS,
+              category_ids: page.category_ids,
+            )
+        end
+        if globally_allowed || SiteSetting.assigns_public
+          assignments = pipeline.call(TopicListQueries::Assignments, topic_ids: page.ids)
+        end
+        [globally_allowed, scoped, assignments]
+      end
 
+      def self.load(page, queued)
+        globally_allowed, scoped, assignments = queued
         assignable_ids =
           if globally_allowed
             page.ids
-          elsif scoped_categories.present?
-            page.topics.filter_map do |topic|
-              topic.id if scoped_categories.include?(topic.category_id)
-            end
+          elsif scoped
+            categories =
+              AssignmentPermissions.scoped_category_ids_for_topic_list(page.group_ids, scoped.value)
+            page.topics.filter_map { |topic| topic.id if categories.include?(topic.category_id) }
           else
             []
           end
+        by_topic =
+          (
+            if assignments
+              assignments.value
+            else
+              TopicListQueries::Assignments.call(page.db, topic_ids: assignable_ids)
+            end
+          )
         assignable_ids = assignable_ids.to_set
-
-        visible_ids = SiteSetting.assigns_public ? page.ids : assignable_ids.to_a
-        assignments =
-          if visible_ids.present?
-            TopicListQueries::Assignments.call(page.db, topic_ids: visible_ids).group_by(&:topic_id)
-          else
-            EMPTY_FIELDS
-          end
-
-        page.ids.to_h { |id| [id, Attachment.new(assignable_ids.include?(id), assignments[id])] }
+        page.ids.to_h { |id| [id, Attachment.new(assignable_ids.include?(id), by_topic[id])] }
       end
 
       def self.fields(page, topic, attachment)

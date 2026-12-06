@@ -259,14 +259,12 @@ after_initialize do
   UserOption.prepend DiscourseEvents::UserOptionExtension
   UserUpdater::OPTION_ATTR.push(:event_reminder_preference)
 
-  if defined?(Qsql)
-    require_relative "lib/discourse_events/latest"
-    TopicListData.register(
-      :events,
-      loader: DiscourseEvents::Latest,
-      fields: %i[event_starts_at event_ends_at event_all_day],
-    )
-  end
+  require_relative "lib/discourse_events/latest"
+  TopicListData.register(
+    :events,
+    loader: DiscourseEvents::Latest,
+    fields: %i[event_starts_at event_ends_at event_all_day],
+  )
   add_to_serializer(:user_option, :event_reminder_preference) { object.event_reminder_preference }
 
   if respond_to?(:register_discourse_workflows_node)

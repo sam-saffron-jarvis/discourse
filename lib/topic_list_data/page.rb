@@ -13,6 +13,7 @@ module TopicListData
                 :more_topics_url,
                 :topics,
                 :ids,
+                :category_ids,
                 :topic_users,
                 :category_users,
                 :categories,
@@ -46,30 +47,9 @@ module TopicListData
     def load
       @topics = Topics.load(db, viewer, guardian, options, per_page)
       @ids = topics.map(&:id)
-      category_ids = topics.filter_map(&:category_id).uniq
-      @topic_users = rows(TopicsQueries::TopicUsers, ids, viewer: viewer.id).index_by(&:topic_id)
-      @dismissed_topic_ids = rows(TopicsQueries::Dismissed, ids, viewer: viewer.id).to_set
-      @first_posts = rows(TopicsQueries::FirstPosts, ids).index_by(&:topic_id)
-      ids.each { |id| @first_posts[id] = nil unless @first_posts.key?(id) }
-      @categories = rows(CategoriesQueries::PageCategories, category_ids).index_by(&:id)
-      @category_users = load_category_users(category_ids)
-      @tags_by_topic =
-        (
-          if SiteSetting.tagging_enabled
-            rows(TopicsQueries::TopicTags, ids).group_by(&:topic_id)
-          else
-            EMPTY_HASH
-          end
-        )
-      @nested_topic_ids =
-        (
-          if SiteSetting.nested_replies_enabled
-            rows(TopicsQueries::NestedTopicIds, ids).to_set
-          else
-            EMPTY_LIST
-          end
-        )
-      @extensions = load_extensions
+      @category_ids = topics.filter_map(&:category_id).uniq
+      @topic_upload_ids = topics.filter_map(&:image_upload_id).uniq
+      load_page_rows
       load_posters
       load_media
       self
@@ -108,19 +88,62 @@ module TopicListData
 
     private
 
-    def load_extensions
-      return EMPTY_LIST if ids.empty?
-
-      TopicListData.extensions.values.filter_map do |extension|
-        attachments = extension.loader.load(self)
-        [extension, attachments] if attachments
-      end
+    def load_page_rows
+      core, extensions =
+        db.pipeline do |pipeline|
+          [
+            queue_page_rows(pipeline),
+            (
+              if ids.empty?
+                EMPTY_LIST
+              else
+                TopicListData.extensions.values.map do |extension|
+                  loader = extension.loader
+                  [extension, (loader.queue(self, pipeline) if loader.respond_to?(:queue))]
+                end
+              end
+            ),
+          ]
+        end
+      @topic_users = core.fetch(:topic_users).value
+      @dismissed_topic_ids = core[:dismissed]&.value&.to_set || EMPTY_LIST
+      @first_posts = core.fetch(:first_posts).value
+      ids.each { |id| @first_posts[id] = nil unless @first_posts.key?(id) }
+      @categories = core.fetch(:categories).value
+      @category_users = core.fetch(:category_users).value
+      @tags_by_topic = core[:tags]&.value || EMPTY_HASH
+      @nested_topic_ids = core[:nested]&.value&.to_set || EMPTY_LIST
+      @thumbnails_by_upload = core.fetch(:thumbnails).value
+      @extensions =
+        extensions.filter_map do |extension, queued|
+          attachments =
+            if queued
+              extension.loader.load(self, queued)
+            elsif !extension.loader.respond_to?(:queue)
+              EMPTY_HASH
+            end
+          [extension, attachments] if attachments
+        end
     end
 
-    def load_category_users(category_ids)
-      rows(CategoriesQueries::CategoryUsers, category_ids, viewer: viewer.id).index_by(
-        &:category_id
-      )
+    def queue_page_rows(pipeline)
+      {
+        topic_users: pipeline.call(TopicsQueries::TopicUsers, ids:, viewer: viewer.id),
+        dismissed:
+          (pipeline.call(TopicsQueries::Dismissed, ids:, viewer: viewer.id) unless ids.empty?),
+        first_posts: pipeline.call(TopicsQueries::FirstPosts, ids:),
+        categories: pipeline.call(CategoriesQueries::PageCategories, ids: category_ids),
+        category_users:
+          pipeline.call(CategoriesQueries::CategoryUsers, ids: category_ids, viewer: viewer.id),
+        tags: (pipeline.call(TopicsQueries::TopicTags, ids:) if SiteSetting.tagging_enabled),
+        nested:
+          (
+            if SiteSetting.nested_replies_enabled && !ids.empty?
+              pipeline.call(TopicsQueries::NestedTopicIds, ids:)
+            end
+          ),
+        thumbnails: pipeline.call(MediaQueries::Thumbnails, ids: @topic_upload_ids),
+      }
     end
 
     def load_posters
@@ -136,28 +159,28 @@ module TopicListData
             *poster_user_ids(topic),
           ]
         end
-      @users = rows(UsersQueries::Posters, user_ids.compact.uniq).index_by(&:id)
+      @users = UsersQueries::Posters.call(db, ids: user_ids.compact.uniq)
       group_ids =
         users.values.flat_map { |user| [user.primary_group_id, user.flair_group_id] }.compact.uniq
-      @groups = rows(UsersQueries::PosterGroups, group_ids).index_by(&:id)
+      @groups = UsersQueries::PosterGroups.call(db, ids: group_ids)
     end
 
     def load_media
-      topic_upload_ids = topics.filter_map(&:image_upload_id).uniq
-      upload_ids = topic_upload_ids + groups.values.filter_map(&:flair_upload_id)
+      upload_ids = @topic_upload_ids + groups.values.filter_map(&:flair_upload_id)
       if users.key?(Discourse::SYSTEM_USER_ID) && SiteSetting.use_site_small_logo_as_system_avatar
         logo_id = SiteSetting.current[:logo_small].to_i
         upload_ids << logo_id if logo_id != Upload::SEEDED_ID_THRESHOLD
       end
-      upload_ids.uniq!
-      @uploads = rows(MediaQueries::Uploads, upload_ids).index_by(&:id)
-      @thumbnails_by_upload = rows(MediaQueries::Thumbnails, topic_upload_ids).group_by(&:upload_id)
       optimized_ids = thumbnails_by_upload.values.flatten.filter_map(&:optimized_image_id).uniq
-      @optimized_images = rows(MediaQueries::OptimizedImages, optimized_ids).index_by(&:id)
-    end
-
-    def rows(statement, ids, **binds)
-      ids.empty? ? EMPTY_LIST : statement.call(db, ids:, **binds)
+      uploads, optimized_images =
+        db.pipeline do |pipeline|
+          [
+            pipeline.call(MediaQueries::Uploads, ids: upload_ids.uniq),
+            pipeline.call(MediaQueries::OptimizedImages, ids: optimized_ids),
+          ]
+        end
+      @uploads = uploads.value
+      @optimized_images = optimized_images.value
     end
   end
 end

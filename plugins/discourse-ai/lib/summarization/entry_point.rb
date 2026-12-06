@@ -4,16 +4,14 @@ module DiscourseAi
   module Summarization
     class EntryPoint
       def inject_into(plugin)
-        if defined?(Qsql)
-          require_relative "latest"
-          TopicListData.register(
-            :ai_gists,
-            plugin:,
-            ported_hooks: %i[topic_query_create_list_topics],
-            loader: Summarization::Latest,
-            fields: %i[ai_topic_gist],
-          )
-        end
+        require_relative "latest"
+        TopicListData.register(
+          :ai_gists,
+          plugin:,
+          ported_hooks: %i[topic_query_create_list_topics],
+          loader: Summarization::Latest,
+          fields: %i[ai_topic_gist],
+        )
 
         plugin.register_html_builder("server:topic-show-before-posts") do |controller, topic_view:|
           publication =

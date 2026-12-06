@@ -92,6 +92,7 @@ gem "omniauth-google-oauth2", require: false
 gem "oj"
 
 gem "pg"
+gem "qsql", path: "plugins/discourse-qsql-bench/vendor/qsql-phase4", require: false
 gem "mini_sql"
 gem "pry-rails", require: false
 gem "rtlcss", require: false

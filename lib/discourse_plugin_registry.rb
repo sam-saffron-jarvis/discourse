@@ -100,7 +100,7 @@ class DiscoursePluginRegistry
   define_filtered_register :topic_preloader_associations do
     def self.register_topic_preloader_association(value, plugin)
       result = _raw_topic_preloader_associations << { plugin:, value: }
-      TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+      TopicListData::Compatibility.hooks_changed!
       result
     end
   end
@@ -296,14 +296,14 @@ class DiscoursePluginRegistry
       raise "Clearing modifiers during a plugin spec run will affect all future specs. Use unregister_modifier instead."
     end
     @modifiers = nil
-    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+    TopicListData::Compatibility.hooks_changed!
   end
 
   def self.register_modifier(plugin_instance, name, &blk)
     @modifiers ||= {}
     modifiers = @modifiers[name] ||= []
     result = modifiers << [plugin_instance, blk]
-    TopicListData::Compatibility.modifier_changed!(name) if defined?(Qsql)
+    TopicListData::Compatibility.modifier_changed!(name)
     result
   end
 
@@ -321,7 +321,7 @@ class DiscoursePluginRegistry
     raise "no modifier found for that plugin/block combination" if !i
 
     result = modifiers_for_name.delete_at(i)
-    TopicListData::Compatibility.modifier_changed!(name) if defined?(Qsql)
+    TopicListData::Compatibility.modifier_changed!(name)
     result
   end
 
@@ -354,8 +354,6 @@ class DiscoursePluginRegistry
     found_register = @@register_names.detect { |name| name == register_name }
 
     instance_variable_set(:"@#{found_register}", nil) if found_register
-    if register_name == :topic_preloader_associations && defined?(Qsql)
-      TopicListData::Compatibility.hooks_changed!
-    end
+    TopicListData::Compatibility.hooks_changed! if register_name == :topic_preloader_associations
   end
 end

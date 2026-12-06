@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "latest_queries"
-
 module DiscourseEvents
   module Latest
     FIELDS = {
@@ -10,15 +8,18 @@ module DiscourseEvents
       Events::TOPIC_POST_EVENT_ALL_DAY => :event_all_day,
     }.freeze
 
-    def self.load(page)
+    def self.queue(page, pipeline)
       if !SiteSetting.discourse_events_enabled || !SiteSetting.discourse_post_event_enabled ||
-           !SiteSetting.display_post_event_date_on_topic_title || page.ids.empty?
-        return {}
+           !SiteSetting.display_post_event_date_on_topic_title
+        return
       end
 
+      pipeline.call(LatestQueries::TopicFields, topic_ids: page.ids, names: FIELDS.keys)
+    end
+
+    def self.load(_page, result)
       by_topic = {}
-      rows = LatestQueries::TopicFields.call(page.db, topic_ids: page.ids, names: FIELDS.keys)
-      rows.each do |topic_id, name, value|
+      result.value.each do |topic_id, name, value|
         fields = (by_topic[topic_id] ||= {})
         if fields.key?(name)
           fields[name] = [fields[name]] unless fields[name].is_a?(Array)

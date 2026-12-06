@@ -35,7 +35,11 @@ module TopicListData
         end
       names = localized_names(rows)
       rows.map do |row|
-        { id: row.id, name: names.fetch(row.id, row.name), slug: row.slug.presence || "#{row.id}-tag" }
+        {
+          id: row.id,
+          name: names.fetch(row.id, row.name),
+          slug: row.slug.presence || "#{row.id}-tag",
+        }
       end
     end
 
@@ -55,17 +59,19 @@ module TopicListData
       return {} if ids.empty?
 
       locale = I18n.locale.to_s.sub("-", "_")
-      translations = TagsQueries::Localizations.call(TopicListData.db, tag_ids: ids).group_by(&:tag_id)
-      translations.transform_values do |localizations|
-        match =
-          localizations.find { |row| row.locale == locale } ||
-            localizations.find { |row| LocaleNormalizer.is_same?(row.locale, locale) }
-        if match.nil? && SiteSetting.content_localization_use_default_locale_when_unsupported
-          fallback = SiteSetting.default_locale.to_s.sub("-", "_")
-          match = localizations.find { |row| LocaleNormalizer.is_same?(row.locale, fallback) }
+      translations = TagsQueries::Localizations.call(TopicListData.db, tag_ids: ids)
+      translations
+        .transform_values do |localizations|
+          match =
+            localizations.find { |row| row.locale == locale } ||
+              localizations.find { |row| LocaleNormalizer.is_same?(row.locale, locale) }
+          if match.nil? && SiteSetting.content_localization_use_default_locale_when_unsupported
+            fallback = SiteSetting.default_locale.to_s.sub("-", "_")
+            match = localizations.find { |row| LocaleNormalizer.is_same?(row.locale, fallback) }
+          end
+          match&.name
         end
-        match&.name
-      end.compact
+        .compact
     end
     private_class_method :permitted_group_ids, :localized_names
   end

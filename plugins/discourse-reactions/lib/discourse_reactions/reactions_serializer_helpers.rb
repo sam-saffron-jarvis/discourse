@@ -309,52 +309,56 @@ module DiscourseReactions::ReactionsSerializerHelpers
     EMPTY_FIELDS = {}.freeze
     NO_FIRST_POST = Object.new.freeze
 
-    def self.load(page)
-      return EMPTY_FIELDS if !SiteSetting.discourse_reactions_enabled || page.first_posts.empty?
+    def self.queue(page, pipeline)
+      return if !SiteSetting.discourse_reactions_enabled
       unless DiscoursePluginRegistry.apply_modifier(
                :include_discourse_reactions_data_on_topic_list,
                false,
                page.viewer,
              )
-        return EMPTY_FIELDS
+        return
       end
 
+      pipeline.call(DiscourseReactions::TopicListQueries::IgnoredUserIds, viewer_id: page.viewer.id)
+    end
+
+    def self.load(page, queued)
       posts = page.first_posts.values.compact
       return page.first_posts.transform_values { NO_FIRST_POST } if posts.empty?
 
       post_ids = posts.map(&:id)
       viewer = page.viewer
-      viewer_id = viewer&.id
-      ignored_user_ids =
-        if viewer
-          DiscourseReactions::TopicListQueries::IgnoredUserIds.call(page.db, viewer_id:)
-        else
-          []
-        end
+      viewer_id = viewer.id
+      ignored_user_ids = queued.value
       anonymous_mode = viewer&.anonymous?
       main_reaction = DiscourseReactions::Reaction.main_reaction_id
       like_type = PostActionType::LIKE_POST_ACTION_ID
       types = PostActionTypeView.new(db: page.db).types if viewer
       toggle_type = types ? types[:like] : like_type
 
-      summaries =
-        DiscourseReactions::TopicListQueries::PostReactionSummary.call(
-          page.db,
-          post_ids:,
-          viewer_id:,
-          like_type:,
-          toggle_type:,
-          ignored_user_ids:,
-          main_reaction:,
-          excluded: DiscourseReactions::Reaction.reactions_excluded_from_like,
-        ).index_by(&:post_id)
-      reactions =
-        DiscourseReactions::TopicListQueries::PostReactions.call(
-          page.db,
-          post_ids:,
-          viewer_id:,
-          ignored_user_ids:,
-        )
+      summaries, reactions =
+        page.db.pipeline do |pipeline|
+          [
+            pipeline.call(
+              DiscourseReactions::TopicListQueries::PostReactionSummary,
+              post_ids:,
+              viewer_id:,
+              like_type:,
+              toggle_type:,
+              ignored_user_ids:,
+              main_reaction:,
+              excluded: DiscourseReactions::Reaction.reactions_excluded_from_like,
+            ),
+            pipeline.call(
+              DiscourseReactions::TopicListQueries::PostReactions,
+              post_ids:,
+              viewer_id:,
+              ignored_user_ids:,
+            ),
+          ]
+        end
+      summaries = summaries.value
+      reactions = reactions.value
       valid_emoji = known_emoji_values(page.db, reactions.map(&:reaction_value).uniq)
       emoji_reactions = reactions.select { |row| valid_emoji.include?(row.reaction_value) }
       reactions_by_post = emoji_reactions.group_by(&:post_id)
@@ -390,7 +394,7 @@ module DiscourseReactions::ReactionsSerializerHelpers
       viewer_rows = rows.select(&:viewer_reacted_at)
       reactions =
         rows.filter_map do |row|
-          next unless row.reaction_users_count.to_i > 0 && row.visible_count.to_i > 0
+          next if row.reaction_users_count.to_i <= 0 || row.visible_count.to_i <= 0
 
           { id: row.reaction_value, type: :emoji, count: row.visible_count }
         end
@@ -416,11 +420,11 @@ module DiscourseReactions::ReactionsSerializerHelpers
 
         used_main_reaction =
           !!summary.viewer_liked_at &&
-            viewer_rows.none? do |reaction|
+            viewer_rows.none? do |viewer_row|
               if SiteSetting.discourse_reactions_allow_any_emoji
-                reaction.reaction_value != main_reaction
+                viewer_row.reaction_value != main_reaction
               else
-                attachment.fetch(:counting_as_like).include?(reaction.reaction_value)
+                attachment.fetch(:counting_as_like).include?(viewer_row.reaction_value)
               end
             end
       end
@@ -481,8 +485,8 @@ module DiscourseReactions::ReactionsSerializerHelpers
           names = possible_custom.values.flatten.uniq
           custom.merge(DiscourseReactions::TopicListQueries::CustomEmojiNames.call(db, names:))
         end
-        possible_custom.each do |value, names|
-          valid << value if names.any? { |name| custom.include?(name) }
+        possible_custom.each do |value, aliases|
+          valid << value if aliases.any? { |name| custom.include?(name) }
         end
       end
 

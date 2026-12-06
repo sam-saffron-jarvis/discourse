@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
-require_relative "latest_queries"
-
 module Boards
   module Latest
-    def self.load(page)
-      return {} if !SiteSetting.boards_enabled || page.ids.empty?
+    def self.queue(page, pipeline)
+      return if !SiteSetting.boards_enabled
 
       auto_groups = Group::AUTO_GROUPS
       viewer_group_ids = page.group_ids.to_a + [auto_groups.fetch(:logged_in_users)]
@@ -18,13 +16,17 @@ module Boards
         viewer_group_ids.concat(auto_groups.values_at(:admins, :staff, :moderators))
       end
 
-      LatestQueries::TopicCards.call(
-        page.db,
+      pipeline.call(
+        LatestQueries::TopicCards,
         topic_ids: page.ids,
         viewer_id: page.viewer.id,
         viewer_group_ids:,
         anonymous_group_ids:,
-      ).group_by(&:topic_id)
+      )
+    end
+
+    def self.load(_page, cards)
+      cards.value
     end
 
     def self.fields(_page, _topic, cards)

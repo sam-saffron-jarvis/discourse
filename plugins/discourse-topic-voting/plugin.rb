@@ -35,14 +35,12 @@ require_relative "lib/discourse_topic_voting/topic_votes_filter"
 after_initialize do
   SeedFu.fixture_paths << Rails.root.join("plugins/discourse-topic-voting/db/fixtures").to_s
 
-  if defined?(Qsql)
-    require_relative "lib/discourse_topic_voting/latest"
-    TopicListData.register(
-      :topic_voting,
-      loader: DiscourseTopicVoting::Latest,
-      fields: %i[vote_count can_vote user_voted],
-    )
-  end
+  require_relative "lib/discourse_topic_voting/latest"
+  TopicListData.register(
+    :topic_voting,
+    loader: DiscourseTopicVoting::Latest,
+    fields: %i[vote_count can_vote user_voted],
+  )
 
   if respond_to?(:register_discourse_workflows_node)
     register_discourse_workflows_node do
@@ -106,7 +104,7 @@ after_initialize do
   end
 
   TopicQuery.results_filter_callbacks << voting_filter
-  TopicListData::Compatibility.ported_results_filter = voting_filter if defined?(Qsql)
+  TopicListData::Compatibility.ported_results_filter = voting_filter
 
   register_category_custom_field_type(DiscourseTopicVoting::ENABLE_TOPIC_VOTING_SETTING, :boolean)
   register_preloaded_category_custom_fields DiscourseTopicVoting::ENABLE_TOPIC_VOTING_SETTING

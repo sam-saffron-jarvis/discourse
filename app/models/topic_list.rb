@@ -8,14 +8,14 @@ class TopicList
 
   def self.on_preload(plugin: nil, &block)
     (@preload ||= {})[block] = plugin
-    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+    TopicListData::Compatibility.hooks_changed!
   end
 
   def self.cancel_preload(&blk)
     if @preload
       @preload.delete blk
       @preload = nil if @preload.empty?
-      TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+      TopicListData::Compatibility.hooks_changed!
     end
   end
 
@@ -25,7 +25,7 @@ class TopicList
 
   def self.on_preload_user_ids(enabled: -> { true }, plugin: nil, &block)
     (@preload_user_ids ||= Set.new) << { block:, enabled:, plugin: }
-    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+    TopicListData::Compatibility.hooks_changed!
   end
 
   def self.each_preload_registration

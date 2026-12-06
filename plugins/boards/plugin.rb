@@ -56,16 +56,14 @@ after_initialize do
 
   reloadable_patch { |plugin| Guardian.prepend Boards::GuardianExtensions }
 
-  if defined?(Qsql)
-    require_relative "lib/boards/latest"
-    TopicListData.register(
-      :boards,
-      loader: Boards::Latest,
-      fields: %i[board_memberships],
-      plugin: self,
-      ported_hooks: %i[topic_list_preload],
-    )
-  end
+  require_relative "lib/boards/latest"
+  TopicListData.register(
+    :boards,
+    loader: Boards::Latest,
+    fields: %i[board_memberships],
+    plugin: self,
+    ported_hooks: %i[topic_list_preload],
+  )
 
   # Column icons are picked by admins, so the sprite has to be told about whichever
   # ones are in use.

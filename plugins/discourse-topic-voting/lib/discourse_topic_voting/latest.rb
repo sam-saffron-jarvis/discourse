@@ -1,18 +1,20 @@
 # frozen_string_literal: true
 
-require_relative "latest_queries"
-
 module DiscourseTopicVoting
   module Latest
-    def self.load(page)
-      return {} if !SiteSetting.topic_voting_enabled || page.ids.empty?
+    def self.queue(page, pipeline)
+      return if !SiteSetting.topic_voting_enabled
 
-      LatestQueries::VotableTopics.call(
-        page.db,
+      pipeline.call(
+        LatestQueries::VotableTopics,
         topic_ids: page.ids,
         viewer_id: page.viewer.id,
         regular_archetype: Archetype.default,
-      ).index_by(&:topic_id)
+      )
+    end
+
+    def self.load(_page, votes)
+      votes.value
     end
 
     def self.fields(_page, topic, vote)

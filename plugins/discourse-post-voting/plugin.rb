@@ -21,10 +21,8 @@ require_relative "lib/post_voting/engine"
 after_initialize do
   Discourse::Application.routes.append { mount PostVoting::Engine, at: "post_voting" }
 
-  if defined?(Qsql)
-    require_relative "lib/post_voting/latest"
-    TopicListData.register(:post_voting, loader: PostVoting::Latest, fields: %i[is_post_voting])
-  end
+  require_relative "lib/post_voting/latest"
+  TopicListData.register(:post_voting, loader: PostVoting::Latest, fields: %i[is_post_voting])
 
   require_relative "lib/post_voting/vote_manager"
   require_relative "lib/post_voting/guardian_extension"

@@ -15,10 +15,6 @@ module TopicListData
     Thread.current[:topic_list_data_db] = previous
   end
 
-  def self.load_queries!
-    Dir[File.join(__dir__, "topic_list_data", "*_queries.rb")].sort.each { |file| require file }
-  end
-
   def self.extensions = (@extensions ||= {})
 
   def self.register(name, loader:, fields:, plugin: nil, ported_hooks: [])

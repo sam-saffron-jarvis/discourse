@@ -1,28 +1,29 @@
 # frozen_string_literal: true
 
-require_relative "latest_queries"
-
 module DiscourseAi
   module Summarization
     module Latest
       NO_GIST = { ai_topic_gist: nil }.freeze
 
-      def self.load(page)
+      def self.queue(page, pipeline)
         if !SiteSetting.discourse_ai_enabled || !SiteSetting.ai_summarization_enabled ||
-             !SiteSetting.ai_summary_gists_enabled || page.ids.empty?
-          return {}
+             !SiteSetting.ai_summary_gists_enabled
+          return
         end
 
         agent_id = SiteSetting.ai_summary_gists_agent
-        return {} if agent_id.blank?
+        return if agent_id.blank?
 
-        rows =
-          LatestQueries::Gists.call(
-            page.db,
-            topic_ids: page.ids,
-            agent_id:,
-            group_ids: gist_group_ids(page),
-          )
+        pipeline.call(
+          LatestQueries::Gists,
+          topic_ids: page.ids,
+          agent_id:,
+          group_ids: gist_group_ids(page),
+        )
+      end
+
+      def self.load(page, result)
+        rows = result.value
         return {} if rows.empty?
 
         # The LEFT JOIN distinguishes viewers who cannot see the field from

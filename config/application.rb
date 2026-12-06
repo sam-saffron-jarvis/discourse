@@ -5,6 +5,7 @@ require "active_record/railtie"
 require "action_controller/railtie"
 require "action_view/railtie"
 require "action_mailer/railtie"
+require "qsql/rails"
 
 # Plugin related stuff
 require_relative "../lib/plugin"
@@ -91,6 +92,12 @@ module Discourse
     require "highlight_js"
 
     config.load_defaults 8.1
+    config.qsql.query_globs = %w[
+      lib/topic_list_data/*_queries.rb
+      plugins/*/lib/**/{latest_queries,topic_list_queries}.rb
+    ]
+    config.qsql.skip_boot = GlobalSetting.skip_db?
+    config.qsql.notifications = ENV["QSQL_NOTIFICATIONS"] != "0"
     # Existing permalink targets and redirect settings can contain path-relative URLs.
     config.action_controller.action_on_path_relative_redirect = :log
     config.yjit = GlobalSetting.yjit_enabled
