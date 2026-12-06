@@ -64,7 +64,6 @@ after_initialize do
 
   if defined?(Qsql)
     require_relative "lib/discourse_reactions/topic_list_queries"
-    require Rails.root.join("lib/post_action_type_view_queries")
 
     TopicListData.register(
       :reactions,
