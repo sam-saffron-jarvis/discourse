@@ -41,13 +41,22 @@ module TagGuardian
   end
 
   def visible_tag_ids
-    @visible_tag_ids ||= DiscourseTagging.visible_tags(self).pluck(:id).to_set
+    @visible_tag_ids ||=
+      if topic_list_data?
+        TopicListData::Tags.visible_tag_ids(self)
+      else
+        DiscourseTagging.visible_tags(self).pluck(:id).to_set
+      end
   end
 
   def hidden_tag_names
     @hidden_tag_names ||=
       if SiteSetting.tagging_enabled && !is_admin?
-        DiscourseTagging.hidden_tag_names(self)
+        if topic_list_data?
+          TopicListData::Tags.hidden_tag_names(self)
+        else
+          DiscourseTagging.hidden_tag_names(self)
+        end
       else
         []
       end

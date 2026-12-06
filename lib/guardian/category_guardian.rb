@@ -61,7 +61,12 @@ module CategoryGuardian
   def allowed_category_ids
     @allowed_category_ids ||=
       begin
-        unrestricted = Category.where(read_restricted: false).pluck(:id)
+        unrestricted =
+          if topic_list_data?
+            TopicListData::Access.public_category_ids
+          else
+            Category.where(read_restricted: false).pluck(:id)
+          end
         unrestricted.concat(secure_category_ids)
       end
   end

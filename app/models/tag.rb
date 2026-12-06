@@ -155,6 +155,10 @@ class Tag < ActiveRecord::Base
 
     return [] if scope_category_ids.empty?
 
+    if guardian.topic_list_data?
+      return TopicListData::Tags.top_tags(guardian, scope_category_ids:, limit:)
+    end
+
     filter_sql = +" AND tags.target_tag_id IS NULL"
     if !guardian.is_admin?
       filter_sql << " AND tags.id IN (#{DiscourseTagging.visible_tags(guardian).select(:id).to_sql})"

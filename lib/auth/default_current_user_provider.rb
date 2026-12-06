@@ -146,7 +146,7 @@ class Auth::DefaultCurrentUserProvider
       if limiter.can_perform?
         @env[USER_TOKEN_KEY] = @user_token =
           begin
-            UserAuthToken.lookup(
+            lookup_cookie_token(
               auth_token,
               seen: true,
               user_agent: @env["HTTP_USER_AGENT"],
@@ -454,6 +454,14 @@ class Auth::DefaultCurrentUserProvider
   end
 
   private
+
+  def lookup_cookie_token(auth_token, **info)
+    if TopicListData.active?
+      UserAuthToken.lookup_for_topic_list(auth_token, info)
+    else
+      UserAuthToken.lookup(auth_token, info)
+    end
+  end
 
   def parameter_api_patterns
     PARAMETER_API_PATTERNS + DiscoursePluginRegistry.api_parameter_routes

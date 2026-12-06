@@ -592,6 +592,10 @@ class User < ActiveRecord::Base
   end
 
   def in_any_groups?(group_ids)
+    User.in_any_groups?(self, group_ids)
+  end
+
+  def self.in_any_groups?(user, group_ids)
     # The :everyone short-circuit means any logged-in user matches a group_list
     # containing group id 0. This conflates "all logged-in users" with "everyone
     # including anon" and is gated behind the granular pseudogroups upcoming
@@ -606,7 +610,7 @@ class User < ActiveRecord::Base
 
     # Sometimes the system user doesn't have their auto groups
     # from some strange edge case, this handles it.
-    if is_system_user? &&
+    if user.is_system_user? &&
          (
            (
              Group.auto_groups_between(:admins, :trust_level_4) -
@@ -616,7 +620,7 @@ class User < ActiveRecord::Base
       return true
     end
 
-    (group_ids & belonging_to_group_ids).any?
+    (group_ids & user.belonging_to_group_ids).any?
   end
 
   def belonging_to_group_ids

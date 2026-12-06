@@ -217,6 +217,10 @@ class UserAuthToken < ActiveRecord::Base
     user_token
   end
 
+  def self.lookup_for_topic_list(unhashed_token, opts)
+    TopicListData::Auth::CookieToken.lookup(unhashed_token, opts)
+  end
+
   def self.hash_token(token)
     Digest::SHA1.base64digest("#{token}#{GlobalSetting.safe_secret_key_base}")
   end

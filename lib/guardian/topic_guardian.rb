@@ -48,7 +48,7 @@ module TopicGuardian
     is_staff? ||
       (
         user && user.in_any_groups?(SiteSetting.create_topic_allowed_groups_map) &&
-          can_create_post?(parent) && Category.topic_create_allowed(self).any?
+          can_create_post?(parent) && can_create_topic_in_any_category?
       )
   end
 
@@ -404,5 +404,13 @@ module TopicGuardian
     end
 
     scope.listable_topics.merge(secured_scope)
+  end
+
+  def can_create_topic_in_any_category?
+    if topic_list_data?
+      TopicListData::Access.can_create_topic_in_any_category?(self)
+    else
+      Category.topic_create_allowed(self).any?
+    end
   end
 end

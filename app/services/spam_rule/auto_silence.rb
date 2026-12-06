@@ -36,6 +36,10 @@ class SpamRule::AutoSilence
       agreed: ReviewableScore.statuses[:agreed],
     }
 
+    if TopicListData.active?
+      return @user_spam_stats = TopicListData::AccessQueries::SpamStats.call(TopicListData.db, **params)
+    end
+
     result = DB.query(<<~SQL, params)
       SELECT COALESCE(SUM(rs.score), 0) AS total_spam_score,
         COUNT(DISTINCT rs.user_id) AS spam_user_count

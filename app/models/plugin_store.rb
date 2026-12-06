@@ -25,9 +25,13 @@ class PluginStore
   end
 
   def self.get(plugin_name, key)
-    if row = PluginStoreRow.find_by(plugin_name: plugin_name, key: key)
-      cast_value(row.type_name, row.value)
-    end
+    row =
+      if TopicListData.active?
+        TopicListData::AccessQueries::PluginValue.call(TopicListData.db, plugin_name:, key:)
+      else
+        PluginStoreRow.find_by(plugin_name:, key:)
+      end
+    cast_value(row.type_name, row.value) if row
   end
 
   def self.get_all(plugin_name, keys)

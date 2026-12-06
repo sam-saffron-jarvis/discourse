@@ -129,6 +129,14 @@ class Guardian
   end
   alias current_user user
 
+  def topic_list_data?
+    TopicListData.active? && (anonymous? || @user.is_a?(TopicListData::Auth::Viewer))
+  end
+
+  def topic_list_theme_modifiers
+    @topic_list_theme_modifiers ||= TopicListData::AuthTheme.new(request:)
+  end
+
   def anonymous?
     !authenticated?
   end
@@ -161,7 +169,12 @@ class Guardian
   def moderated_category_ids
     return Set.new if !category_group_moderation_allowed?
 
-    @moderated_category_ids ||= category_group_moderator_scope.pluck(:id).to_set
+    @moderated_category_ids ||=
+      if topic_list_data?
+        TopicListData::Access.moderated_category_ids(user.id)
+      else
+        category_group_moderator_scope.pluck(:id).to_set
+      end
   end
 
   def is_silenced?
@@ -171,7 +184,7 @@ class Guardian
   def is_developer?
     @user &&
       (
-        Rails.env.development? || (is_admin? && Developer.user_ids.include?(@user.id)) ||
+        Rails.env.development? || (is_admin? && developer_ids.include?(@user.id)) ||
           Developer.configured_email?(@user.email)
       )
   end
@@ -637,16 +650,18 @@ class Guardian
   def allow_themes?(theme_ids, include_preview: false)
     return true if theme_ids.blank?
 
-    if allowed_theme_ids = Theme.allowed_remote_theme_ids
+    themes = topic_list_data? ? TopicListData::AuthTheme : Theme
+
+    if allowed_theme_ids = themes.allowed_remote_theme_ids
       return false if (theme_ids - allowed_theme_ids).present?
     end
 
-    return true if include_preview && is_staff? && (theme_ids - Theme.theme_ids).blank?
+    return true if include_preview && is_staff? && (theme_ids - themes.theme_ids).blank?
 
     parent = theme_ids.first
     components = theme_ids[1..-1] || []
 
-    Theme.user_theme_ids.include?(parent) && (components - Theme.components_for(parent)).empty?
+    themes.user_theme_ids.include?(parent) && (components - themes.components_for(parent)).empty?
   end
 
   def can_publish_page?(topic)
@@ -705,6 +720,10 @@ class Guardian
   end
 
   private
+
+  def developer_ids
+    topic_list_data? ? TopicListData::Auth.developer_ids : Developer.user_ids
+  end
 
   def is_my_own?(obj)
     return false if anonymous?
