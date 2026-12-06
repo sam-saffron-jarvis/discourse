@@ -4,6 +4,15 @@ module DiscourseAi
   module Summarization
     class EntryPoint
       def inject_into(plugin)
+        if defined?(Qsql)
+          require_relative "latest"
+          TopicListData.register(
+            :ai_gists,
+            loader: Summarization::Latest,
+            fields: %i[ai_topic_gist],
+          )
+        end
+
         plugin.register_html_builder("server:topic-show-before-posts") do |controller, topic_view:|
           publication =
             DiscourseAi::Summarization::PublishedSummary.new(

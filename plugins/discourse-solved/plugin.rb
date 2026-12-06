@@ -49,6 +49,15 @@ after_initialize do
 
   SeedFu.fixture_paths << Rails.root.join("plugins/discourse-solved/db/fixtures").to_s
 
+  if defined?(Qsql)
+    require_relative "lib/discourse_solved/latest"
+    TopicListData.register(
+      :solved,
+      loader: DiscourseSolved::Latest,
+      fields: %i[has_accepted_answer can_have_answer],
+    )
+  end
+
   UserUpdater::OPTION_ATTR.push(:notify_on_solved)
   add_to_serializer(:user_option, :notify_on_solved) { object.notify_on_solved }
 

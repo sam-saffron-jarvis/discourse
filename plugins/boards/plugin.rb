@@ -56,6 +56,11 @@ after_initialize do
 
   reloadable_patch { |plugin| Guardian.prepend Boards::GuardianExtensions }
 
+  if defined?(Qsql)
+    require_relative "lib/boards/latest"
+    TopicListData.register(:boards, loader: Boards::Latest, fields: %i[board_memberships])
+  end
+
   # Column icons are picked by admins, so the sprite has to be told about whichever
   # ones are in use.
   register_svg_icon_source { Boards::Column.where.not(icon: [nil, ""]).distinct.pluck(:icon) }

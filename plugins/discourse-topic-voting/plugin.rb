@@ -35,6 +35,15 @@ require_relative "lib/discourse_topic_voting/topic_votes_filter"
 after_initialize do
   SeedFu.fixture_paths << Rails.root.join("plugins/discourse-topic-voting/db/fixtures").to_s
 
+  if defined?(Qsql)
+    require_relative "lib/discourse_topic_voting/latest"
+    TopicListData.register(
+      :topic_voting,
+      loader: DiscourseTopicVoting::Latest,
+      fields: %i[vote_count can_vote user_voted],
+    )
+  end
+
   if respond_to?(:register_discourse_workflows_node)
     register_discourse_workflows_node do
       [

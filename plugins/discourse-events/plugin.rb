@@ -217,6 +217,15 @@ module ::DiscourseEvents
     TOPIC_POST_EVENT_STARTS_AT = "TopicEventStartsAt"
     TOPIC_POST_EVENT_ENDS_AT = "TopicEventEndsAt"
     TOPIC_POST_EVENT_ALL_DAY = "TopicEventAllDay"
+
+    def self.parse_topic_event_date(value)
+      value = value.to_s
+      Time.find_zone("UTC").parse(value) if value.present?
+    end
+
+    def self.topic_event_all_day(value)
+      ActiveModel::Type::Boolean.new.cast(value.to_s)
+    end
   end
 end
 
@@ -249,6 +258,15 @@ register_html_builder("server:before-head-close-crawler", &event_schema_markup)
 after_initialize do
   UserOption.prepend DiscourseEvents::UserOptionExtension
   UserUpdater::OPTION_ATTR.push(:event_reminder_preference)
+
+  if defined?(Qsql)
+    require_relative "lib/discourse_events/latest"
+    TopicListData.register(
+      :events,
+      loader: DiscourseEvents::Latest,
+      fields: %i[event_starts_at event_ends_at event_all_day],
+    )
+  end
   add_to_serializer(:user_option, :event_reminder_preference) { object.event_reminder_preference }
 
   if respond_to?(:register_discourse_workflows_node)
@@ -535,10 +553,9 @@ after_initialize do
 
   add_to_class(:topic, :event_starts_at) do
     @event_starts_at ||=
-      begin
-        value = custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_STARTS_AT].to_s
-        Time.find_zone("UTC").parse(value) if value.present?
-      end
+      DiscourseEvents::Events.parse_topic_event_date(
+        custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_STARTS_AT],
+      )
   end
 
   add_to_serializer(
@@ -567,10 +584,9 @@ after_initialize do
 
   add_to_class(:topic, :event_ends_at) do
     @event_ends_at ||=
-      begin
-        value = custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_ENDS_AT].to_s
-        Time.find_zone("UTC").parse(value) if value.present?
-      end
+      DiscourseEvents::Events.parse_topic_event_date(
+        custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_ENDS_AT],
+      )
   end
 
   add_to_serializer(
@@ -599,10 +615,9 @@ after_initialize do
   add_to_class(:topic, :event_all_day) do
     return @event_all_day if defined?(@event_all_day)
     @event_all_day =
-      begin
-        value = custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_ALL_DAY].to_s
-        ActiveModel::Type::Boolean.new.cast(value)
-      end
+      DiscourseEvents::Events.topic_event_all_day(
+        custom_fields[DiscourseEvents::Events::TOPIC_POST_EVENT_ALL_DAY],
+      )
   end
 
   add_to_serializer(

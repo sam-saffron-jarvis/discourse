@@ -74,10 +74,17 @@ module DiscourseAi
       end
 
       def display_locale(topic, scope:)
-        source_locale = raw_source_locale(topic)
+        display_locale_for(
+          topic.locale,
+          translated: ContentLocalization.show_translated_topic?(topic, scope),
+        )
+      end
+
+      def display_locale_for(topic_locale, translated:)
+        source_locale = topic_locale.presence || SiteSetting.default_locale
 
         locale =
-          if ContentLocalization.show_translated_topic?(topic, scope)
+          if translated
             SiteSetting.content_localization_locales.find do |supported_locale|
               LocaleNormalizer.is_same?(supported_locale, I18n.locale)
             end || source_locale
