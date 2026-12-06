@@ -543,7 +543,7 @@ class TopicQuery
     category_scope.or(tag_scope)
   end
 
-  def prioritize_pinned_topics(topics, options, stable_order: false)
+  def prioritize_pinned_topics(topics, options, stable_order = false)
     pinned_clause =
       if options[:category_id]
         +"topics.category_id = #{options[:category_id].to_i} AND"
@@ -591,9 +591,7 @@ class TopicQuery
     apply_pinning &&= %w[activity default].include?(options[:order] || "activity")
     apply_pinning &&= !options[:unordered] || options[:prioritize_pinned]
 
-    if apply_pinning
-      topics = prioritize_pinned_topics(topics, options, stable_order: filter == :latest)
-    end
+    topics = prioritize_pinned_topics(topics, options, filter == :latest) if apply_pinning
 
     topics = topics.to_a
 

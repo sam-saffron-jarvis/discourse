@@ -29,7 +29,7 @@ RSpec.describe TopicListData do
   end
 
   it "raises when an extension returns a field it does not own" do
-    allow(loader).to receive(:fields).and_return(other_field: true)
+    def loader.fields(*) = { other_field: true }
     described_class.register(:first, loader:, fields: [:plugin_field])
     extension = described_class.extensions.fetch(:first)
     page = TopicListData::Page.new(nil, nil, nil, {}, nil)
