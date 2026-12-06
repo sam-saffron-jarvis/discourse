@@ -88,20 +88,6 @@ module TopicListData
                       first_page_limit: "- (SELECT count(*) FROM pins)",
                       first_page_pins: "UNION ALL SELECT id, pinned_at, bumped_at, pinned FROM pins"
 
-      # Optional states on one axis are mutually exclusive. Declare the product
-      # here so both qsql boot and the standalone schema checker see every plan.
-      VARIANTS =
-        [nil, :first_page].product(
-          [nil, :restricted_categories],
-          [nil, :visible_only],
-          [nil, :no_definitions],
-          [nil, :without_drafts],
-          [nil, :category_mutes, :category_mutes_with_watched_tags],
-          [nil, :any_muted_tag, :all_muted_tags],
-        )
-          .to_h { |parts| [parts.compact.freeze, Latest.variant(*parts.compact)] }
-          .freeze
-
       TopicUsers = many <<~SQL
         SELECT topic_id, last_read_post_number, last_visited_at, notification_level,
                cleared_pinned_at, bookmarked, liked

@@ -5,6 +5,9 @@ The benchmark Rack selector checks compatibility **before auth**. `ListControlle
 list/query/preload hooks fall back to AR. Only declare `ported_hooks` for legacy
 hooks the native extension actually replaces; pass the owning plugin instance.
 
+`Latest.variant(*parts)` selects the statement on each request. Unseen variants
+compile on first use; `qsql check` covers every valid combination independently.
+
 ## Add a field: Post Voting title length
 
 The example emits `verify3_vote_topic_title_length` **only** on post-voting topics.
