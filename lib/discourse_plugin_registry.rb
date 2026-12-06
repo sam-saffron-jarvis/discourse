@@ -97,7 +97,13 @@ class DiscoursePluginRegistry
   define_filtered_register :group_params
 
   define_filtered_register :topic_thumbnail_sizes
-  define_filtered_register :topic_preloader_associations
+  define_filtered_register :topic_preloader_associations do
+    def self.register_topic_preloader_association(value, plugin)
+      result = _raw_topic_preloader_associations << { plugin:, value: }
+      TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+      result
+    end
+  end
   define_filtered_register :category_list_topics_preloader_associations
   define_filtered_register :user_cards_preloaded_custom_fields
   define_filtered_register :user_cards_preloaders
@@ -290,12 +296,19 @@ class DiscoursePluginRegistry
       raise "Clearing modifiers during a plugin spec run will affect all future specs. Use unregister_modifier instead."
     end
     @modifiers = nil
+    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
   end
 
   def self.register_modifier(plugin_instance, name, &blk)
     @modifiers ||= {}
     modifiers = @modifiers[name] ||= []
-    modifiers << [plugin_instance, blk]
+    result = modifiers << [plugin_instance, blk]
+    TopicListData::Compatibility.modifier_changed!(name) if defined?(Qsql)
+    result
+  end
+
+  def self.each_modifier_registration(name, &block)
+    @modifiers&.[](name)&.each(&block)
   end
 
   def self.unregister_modifier(plugin_instance, name, &blk)
@@ -307,7 +320,9 @@ class DiscoursePluginRegistry
     i = modifiers_for_name.find_index { |info| info == [plugin_instance, blk] }
     raise "no modifier found for that plugin/block combination" if !i
 
-    modifiers_for_name.delete_at(i)
+    result = modifiers_for_name.delete_at(i)
+    TopicListData::Compatibility.modifier_changed!(name) if defined?(Qsql)
+    result
   end
 
   def self.apply_modifier(name, arg, *more_args)
@@ -339,5 +354,8 @@ class DiscoursePluginRegistry
     found_register = @@register_names.detect { |name| name == register_name }
 
     instance_variable_set(:"@#{found_register}", nil) if found_register
+    if register_name == :topic_preloader_associations && defined?(Qsql)
+      TopicListData::Compatibility.hooks_changed!
+    end
   end
 end

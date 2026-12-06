@@ -8,6 +8,8 @@ module DiscourseAi
           require_relative "latest"
           TopicListData.register(
             :ai_gists,
+            plugin:,
+            ported_hooks: %i[topic_query_create_list_topics],
             loader: Summarization::Latest,
             fields: %i[ai_topic_gist],
           )

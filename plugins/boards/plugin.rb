@@ -58,7 +58,13 @@ after_initialize do
 
   if defined?(Qsql)
     require_relative "lib/boards/latest"
-    TopicListData.register(:boards, loader: Boards::Latest, fields: %i[board_memberships])
+    TopicListData.register(
+      :boards,
+      loader: Boards::Latest,
+      fields: %i[board_memberships],
+      plugin: self,
+      ported_hooks: %i[topic_list_preload],
+    )
   end
 
   # Column icons are picked by admins, so the sprite has to be told about whichever
@@ -96,7 +102,7 @@ after_initialize do
   add_to_class(:topic, :board_cards_map) { @board_cards_map }
   add_to_class(:topic, :board_cards_map=) { |cards| @board_cards_map = cards }
 
-  TopicList.on_preload do |topics, topic_list|
+  TopicList.on_preload(plugin: self) do |topics, topic_list|
     next unless SiteSetting.boards_enabled
 
     guardian = topic_list.current_user.present? ? topic_list.current_user.guardian : Guardian.new

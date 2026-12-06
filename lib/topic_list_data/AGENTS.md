@@ -1,11 +1,37 @@
 # Native Latest
 
-`ListController` → `Page.load` → `Topics` + page projections + registered plugin loaders → `Renderer.dump`. Queries live in `*_queries.rb`, independent of Rails boot. `TopicsQueries::VARIANTS` lists all SQL shapes; `Topics.statement_and_binds` selects one and supplies its values. No SQL is assembled in requests. Use native loaders in place of relation-based `TopicQuery` or `TopicList` preload hooks; the alternate path cannot execute those hooks. Keep AR and native permission decisions together at the Guardian seam.
+The benchmark Rack selector checks compatibility **before auth**. `ListController` →
+`Page.load` → named queries and plugin loaders → `Renderer.dump`. Unknown legacy
+list/query/preload hooks fall back to AR. Only declare `ported_hooks` for legacy
+hooks the native extension actually replaces; pass the owning plugin instance.
 
-Add a plugin field in three places:
+## Add a field: Post Voting title length
 
-1. Define a named query in the plugin's `*_queries.rb`, e.g. `Answered = column("SELECT topic_id FROM discourse_solved_solved_topics WHERE topic_id = ANY(:ids)")`.
-2. Register `TopicListData.register(:solved, loader: Latest, fields: [:has_accepted_answer])` from the plugin. `Latest.load(page)` calls `Answered.call(page.db, ids: page.ids)` and returns a map like `{ topic_id => true }`. Return `nil` to disable the extension for the whole page.
-3. `Latest.fields(page, topic, attachment)` returns `{ has_accepted_answer: !!attachment }`. Return an empty hash for a field the AR serializer omits. Preserve the legacy attribute position; do not add an Active Record lookup or build model instances.
+The example emits `verify3_vote_topic_title_length` **only** on post-voting topics.
+All four files live in `plugins/discourse-post-voting/`:
 
-From the benchmark workspace, run `bash phase3/check.sh`, then `bash phase3/run.sh parity` and `bash phase3/run.sh zero-sql`. Keep byte ordering, omitted vs null fields, and permissions unchanged.
+1. `lib/post_voting/latest_queries.rb`: standalone `PostVoting::LatestQueries`
+   (no Rails dependencies). Inside `if defined?(Qsql)`, `extend Qsql::Queries` and
+   declare `TitleLengths = many("SELECT id, char_length(title) AS title_length FROM topics WHERE id = ANY(:ids)")`.
+   The guard lets ordinary Rails eager loading work without qsql. The checker
+   finds **tracked** `*_queries.rb` files containing `extend Qsql::Queries`; stage
+   a new file before running it.
+2. `lib/post_voting/latest.rb`: `require_relative "latest_queries"` so boot loads
+   the query before qsql compiles it. `load(page)` calls
+   `LatestQueries::TitleLengths.call(page.db, ids: page.ids).index_by(&:id)`, or
+   returns `nil` if disabled. In the existing post-voting branch of
+   `fields(page, topic, attachment)`, return
+   `{ is_post_voting: true, verify3_vote_topic_title_length: attachment.title_length }`;
+   return `{}` in the other branch. Omission is not `nil`. Don't access AR here.
+3. `plugin.rb`: inside the existing `if defined?(Qsql)`, require `latest` and
+   add `verify3_vote_topic_title_length` to `TopicListData.register(:post_voting, …, fields: …)`.
+   Extension names and field ownership must be unique. Only declared keys may be returned.
+4. `extensions/topic_list_item_serializer_extension.rb`: also declare the legacy
+   attribute **after** `:is_post_voting` (`base.attributes :is_post_voting, :verify3_vote_topic_title_length`).
+   Return `object.title.length`; `include_verify3_vote_topic_title_length?` returns
+   `object.is_post_voting?`. The native renderer uses the legacy declaration order,
+   not the order in the loader's hash. Keep the include conditions identical.
+
+The full worked diff is `verify3/scratch.patch` in the benchmark checkout.
+From there run `bash phase3/check.sh`, `bash phase3/run.sh parity`, and
+`bash phase3/run.sh zero-sql`. Check both the field value and omission in the captured JSON.

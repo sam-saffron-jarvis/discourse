@@ -5,21 +5,36 @@ module TopicListData
     EMPTY_HASH = {}.freeze
     EMPTY_LIST = [].freeze
 
-    attr_reader :db, :viewer, :guardian, :options, :per_page, :more_topics_url, :topics, :ids,
-                :topic_users, :category_users, :categories, :dismissed_topic_ids, :first_posts,
-                :tags_by_topic, :users, :groups, :uploads, :thumbnails_by_upload, :optimized_images,
+    attr_reader :db,
+                :viewer,
+                :guardian,
+                :options,
+                :per_page,
+                :more_topics_url,
+                :topics,
+                :ids,
+                :topic_users,
+                :category_users,
+                :categories,
+                :dismissed_topic_ids,
+                :first_posts,
+                :tags_by_topic,
+                :users,
+                :groups,
+                :uploads,
+                :thumbnails_by_upload,
+                :optimized_images,
                 :nested_topic_ids
+
+    def self.supports?(viewer, options)
+      viewer && options.all? { |key, value| value.nil? || key == :page || key == :no_definitions }
+    end
 
     def self.load(viewer:, guardian:, options:, more_topics_url:)
       new(TopicListData.db, viewer, guardian, options, more_topics_url).load
     end
 
     def initialize(db, viewer, guardian, options, more_topics_url)
-      raise ArgumentError, "Native Latest requires an authenticated viewer" if viewer.nil?
-      if SiteSetting.content_localization_enabled || (options.compact.keys - %i[page no_definitions]).present?
-        raise ArgumentError, "Native Latest only supports the global untranslated list and page parameter"
-      end
-
       @db = db
       @viewer = viewer
       @guardian = guardian
@@ -38,8 +53,22 @@ module TopicListData
       ids.each { |id| @first_posts[id] = nil unless @first_posts.key?(id) }
       @categories = rows(CategoriesQueries::PageCategories, category_ids).index_by(&:id)
       @category_users = load_category_users(category_ids)
-      @tags_by_topic = SiteSetting.tagging_enabled ? rows(TopicsQueries::TopicTags, ids).group_by(&:topic_id) : EMPTY_HASH
-      @nested_topic_ids = SiteSetting.nested_replies_enabled ? rows(TopicsQueries::NestedTopicIds, ids).to_set : EMPTY_LIST
+      @tags_by_topic =
+        (
+          if SiteSetting.tagging_enabled
+            rows(TopicsQueries::TopicTags, ids).group_by(&:topic_id)
+          else
+            EMPTY_HASH
+          end
+        )
+      @nested_topic_ids =
+        (
+          if SiteSetting.nested_replies_enabled
+            rows(TopicsQueries::NestedTopicIds, ids).to_set
+          else
+            EMPTY_LIST
+          end
+        )
       @extensions = load_extensions
       load_posters
       load_media
@@ -54,7 +83,16 @@ module TopicListData
 
     def plugin_fields(topic)
       @extensions.each_with_object({}) do |(extension, by_topic), fields|
-        fields.merge!(extension.loader.fields(self, topic, by_topic[topic.id]))
+        extension
+          .loader
+          .fields(self, topic, by_topic[topic.id])
+          .each_pair do |key, value|
+            if extension.fields.include?(key)
+              fields[key] = value
+            else
+              TopicListData.reject_undeclared_field!(extension.name, key)
+            end
+          end
       end
     end
 
@@ -80,16 +118,27 @@ module TopicListData
     end
 
     def load_category_users(category_ids)
-      rows(CategoriesQueries::CategoryUsers, category_ids, viewer: viewer.id).index_by(&:category_id)
+      rows(CategoriesQueries::CategoryUsers, category_ids, viewer: viewer.id).index_by(
+        &:category_id
+      )
     end
 
     def load_posters
-      user_ids = topics.flat_map do |topic|
-        [topic.user_id, topic.last_post_user_id, topic.featured_user1_id, topic.featured_user2_id,
-         topic.featured_user3_id, topic.featured_user4_id, *poster_user_ids(topic)]
-      end
+      user_ids =
+        topics.flat_map do |topic|
+          [
+            topic.user_id,
+            topic.last_post_user_id,
+            topic.featured_user1_id,
+            topic.featured_user2_id,
+            topic.featured_user3_id,
+            topic.featured_user4_id,
+            *poster_user_ids(topic),
+          ]
+        end
       @users = rows(UsersQueries::Posters, user_ids.compact.uniq).index_by(&:id)
-      group_ids = users.values.flat_map { |user| [user.primary_group_id, user.flair_group_id] }.compact.uniq
+      group_ids =
+        users.values.flat_map { |user| [user.primary_group_id, user.flair_group_id] }.compact.uniq
       @groups = rows(UsersQueries::PosterGroups, group_ids).index_by(&:id)
     end
 

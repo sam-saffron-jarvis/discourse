@@ -53,6 +53,8 @@ after_initialize do
     require_relative "lib/discourse_solved/latest"
     TopicListData.register(
       :solved,
+      plugin: self,
+      ported_hooks: %i[topic_preloader_associations topic_list_preload_user_ids],
       loader: DiscourseSolved::Latest,
       fields: %i[has_accepted_answer can_have_answer],
     )

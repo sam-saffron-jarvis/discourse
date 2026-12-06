@@ -4,6 +4,65 @@ module TopicListData
   # Wire format for authenticated global Latest. Keep the attribute order in sync
   # with TopicListSerializer and TopicListItemSerializer; nil and omission differ.
   class Renderer
+    # Reserved even when a core attribute or association is omitted by Latest.
+    CORE_TOPIC_FIELDS = %i[
+      id
+      title
+      fancy_title
+      slug
+      posts_count
+      reply_count
+      highest_post_number
+      image_url
+      created_at
+      last_posted_at
+      bumped
+      bumped_at
+      archetype
+      unseen
+      last_read_post_number
+      unread
+      new_posts
+      unread_posts
+      pinned
+      unpinned
+      excerpt
+      visible
+      closed
+      archived
+      is_warning
+      notification_level
+      bookmarked
+      liked
+      unicode_title
+      unread_by_group_member
+      thumbnails
+      visibility_reason_id
+      last_poster
+      tags
+      tags_descriptions
+      views
+      like_count
+      has_summary
+      last_poster_username
+      category_id
+      op_like_count
+      op_can_like
+      op_liked
+      first_post_id
+      pinned_globally
+      liked_post_numbers
+      featured_link
+      featured_link_root_domain
+      allowed_user_count
+      participant_groups
+      is_hot
+      is_nested_view
+      has_new_replies
+      posters
+      participants
+    ].freeze
+
     def self.dump(page)
       MultiJson.dump(new(page).as_json)
     end
@@ -16,7 +75,6 @@ module TopicListData
     end
 
     def as_json
-      ensure_supported!
       list = { can_create_topic: @guardian.can_create?(Topic), filter: :latest }
       topics = @page.topics
       per_page = @page.per_page
@@ -33,17 +91,6 @@ module TopicListData
     end
 
     private
-
-    # Other list types and these optional projections need extra rows or fields.
-    def ensure_supported!
-      if SiteSetting.content_localization_enabled || SiteSetting.nested_replies_enabled
-        raise ArgumentError, "qsql Latest does not support localized or nested topics"
-      end
-      if theme_modifiers.serialize_topic_op_likes_data ||
-           DiscoursePluginRegistry.apply_modifier(:serialize_topic_op_likes_data, false)
-        raise ArgumentError, "qsql Latest does not support topic OP likes data"
-      end
-    end
 
     def render_topic(topic)
       topic_user = @page.topic_users[topic.id]

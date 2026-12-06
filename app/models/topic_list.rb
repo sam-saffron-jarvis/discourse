@@ -6,23 +6,33 @@ class TopicList
   cattr_accessor :preloaded_custom_fields
   self.preloaded_custom_fields = Set.new
 
-  def self.on_preload(&blk)
-    (@preload ||= Set.new) << blk
+  def self.on_preload(plugin: nil, &block)
+    (@preload ||= {})[block] = plugin
+    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
   end
 
   def self.cancel_preload(&blk)
     if @preload
       @preload.delete blk
-      @preload = nil if @preload.length == 0
+      @preload = nil if @preload.empty?
+      TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
     end
   end
 
   def self.preload(topics, object)
-    @preload.each { |preload| preload.call(topics, object) } if @preload
+    @preload&.each_key { |preload| preload.call(topics, object) }
   end
 
-  def self.on_preload_user_ids(enabled: -> { true }, &block)
-    (@preload_user_ids ||= Set.new) << { block:, enabled: }
+  def self.on_preload_user_ids(enabled: -> { true }, plugin: nil, &block)
+    (@preload_user_ids ||= Set.new) << { block:, enabled:, plugin: }
+    TopicListData::Compatibility.hooks_changed! if defined?(Qsql)
+  end
+
+  def self.each_preload_registration
+    @preload&.each { |block, plugin| yield :topic_list_preload, plugin, block }
+    @preload_user_ids&.each do |registration|
+      yield :topic_list_preload_user_ids, registration[:plugin], registration[:block]
+    end
   end
 
   def self.preload_user_ids(topics, user_ids, object)

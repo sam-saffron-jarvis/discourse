@@ -364,7 +364,7 @@ class Plugin::Instance
   #     user_ids << Discourse::SYSTEM_USER_ID
   #   end
   def register_topic_list_preload_user_ids(&block)
-    TopicList.on_preload_user_ids(enabled: method(:enabled?), &block)
+    TopicList.on_preload_user_ids(enabled: method(:enabled?), plugin: self, &block)
   end
 
   # Preloads a user custom field for the users serialized by `/user-cards.json`,

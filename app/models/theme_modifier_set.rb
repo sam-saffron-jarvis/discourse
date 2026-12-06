@@ -33,7 +33,10 @@ class ThemeModifierSet < ActiveRecord::Base
       ApplicationSerializer.expire_cache_fragment!("user_color_schemes")
       ApplicationSerializer.expire_cache_fragment!("user_themes")
     end
+    Theme.clear_cache! if saved_change_to_serialize_topic_op_likes_data?
   end
+
+  after_destroy { Theme.clear_cache! if serialize_topic_op_likes_data? }
 
   # Given the ids of multiple active themes / theme components, this function
   # will combine them into a 'resolved' behavior

@@ -65,13 +65,15 @@ class ListController < ApplicationController
         list_opts[:no_definitions] = true
       end
 
-      if filter == :latest && TopicListData.active?
-        list = TopicListData::Page.load(
-          viewer: current_user,
-          guardian:,
-          options: list_opts,
-          more_topics_url: construct_url_with(:next, list_opts),
-        )
+      if filter == :latest && TopicListData.active? &&
+           TopicListData::Page.supports?(current_user, list_opts)
+        list =
+          TopicListData::Page.load(
+            viewer: current_user,
+            guardian:,
+            options: list_opts,
+            more_topics_url: construct_url_with(:next, list_opts),
+          )
         return respond_with_list(list)
       end
 

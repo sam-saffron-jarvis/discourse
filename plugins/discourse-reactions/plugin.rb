@@ -67,6 +67,8 @@ after_initialize do
 
     TopicListData.register(
       :reactions,
+      plugin: self,
+      ported_hooks: %i[topic_list_preload],
       loader: DiscourseReactions::ReactionsSerializerHelpers::TopicList,
       fields: %i[op_reactions_data],
     )
@@ -110,7 +112,7 @@ after_initialize do
     topic_view.set_preloaded_post_data(:reaction_users_count, preloaded[:reaction_users_count])
   end
 
-  TopicList.on_preload do |topics, topic_list|
+  TopicList.on_preload(plugin: self) do |topics, topic_list|
     next unless SiteSetting.discourse_reactions_enabled
     next if topics.blank?
 

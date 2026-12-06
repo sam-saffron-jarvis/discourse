@@ -73,7 +73,7 @@ after_initialize do
     scope.user ? object.topic.user_voted?(scope.user) : false
   end
 
-  TopicQuery.results_filter_callbacks << ->(_type, result, user, options) do
+  voting_filter = ->(_type, result, user, options) do
     return result unless SiteSetting.topic_voting_enabled
 
     result = result.preload(:topic_vote_count)
@@ -104,6 +104,9 @@ after_initialize do
 
     result
   end
+
+  TopicQuery.results_filter_callbacks << voting_filter
+  TopicListData::Compatibility.ported_results_filter = voting_filter if defined?(Qsql)
 
   register_category_custom_field_type(DiscourseTopicVoting::ENABLE_TOPIC_VOTING_SETTING, :boolean)
   register_preloaded_category_custom_fields DiscourseTopicVoting::ENABLE_TOPIC_VOTING_SETTING
