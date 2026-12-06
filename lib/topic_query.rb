@@ -543,7 +543,7 @@ class TopicQuery
     category_scope.or(tag_scope)
   end
 
-  def prioritize_pinned_topics(topics, options)
+  def prioritize_pinned_topics(topics, options, stable_order: false)
     pinned_clause =
       if options[:category_id]
         +"topics.category_id = #{options[:category_id].to_i} AND"
@@ -559,6 +559,11 @@ class TopicQuery
 
     unpinned_topics = topics.where("NOT ( #{pinned_clause} )")
     pinned_topics = topics.dup.offset(nil).where(pinned_clause).reorder(pinned_at: :desc)
+    if stable_order
+      # LIMIT and OFFSET must see the same total order on every Latest page.
+      unpinned_topics = unpinned_topics.order(id: :desc)
+      pinned_topics = pinned_topics.order(id: :desc)
+    end
 
     per_page = options[:per_page]&.to_i || per_page_setting
     limit = per_page unless options[:limit] == false
@@ -586,7 +591,9 @@ class TopicQuery
     apply_pinning &&= %w[activity default].include?(options[:order] || "activity")
     apply_pinning &&= !options[:unordered] || options[:prioritize_pinned]
 
-    topics = prioritize_pinned_topics(topics, options) if apply_pinning
+    if apply_pinning
+      topics = prioritize_pinned_topics(topics, options, stable_order: filter == :latest)
+    end
 
     topics = topics.to_a
 

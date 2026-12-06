@@ -31,10 +31,10 @@ module TopicListData
             /*tag_mutes*/
         ), pins AS (
           SELECT id, pinned_at, bumped_at, pinned FROM eligible WHERE pinned
-          ORDER BY pinned_at DESC LIMIT :per_page
+          ORDER BY pinned_at DESC, id DESC LIMIT :per_page
         ), page_ids AS (
           (SELECT id, pinned_at, bumped_at, pinned FROM eligible WHERE NOT pinned
-           ORDER BY bumped_at DESC LIMIT (:per_page /*first_page_limit*/)
+           ORDER BY bumped_at DESC, id DESC LIMIT (:per_page /*first_page_limit*/)
            OFFSET GREATEST(:page_offset - (SELECT count(*) FROM pins), 0))
           /*first_page_pins*/
         )
@@ -46,7 +46,7 @@ module TopicListData
                t.has_summary, t.archetype, t.subtype, t.pinned_at, t.pinned_globally,
                t.excerpt, t.featured_link, t.image_upload_id, t.visibility_reason_id, t.locale
         FROM page_ids p JOIN topics t ON t.id = p.id
-        ORDER BY p.pinned DESC, CASE WHEN p.pinned THEN p.pinned_at ELSE p.bumped_at END DESC
+        ORDER BY p.pinned DESC, CASE WHEN p.pinned THEN p.pinned_at ELSE p.bumped_at END DESC, p.id DESC
       SQL
 
       Latest.row do
@@ -66,8 +66,7 @@ module TopicListData
       Latest.optional :category_mutes, <<~SQL
         AND (t.category_id IS NULL OR t.category_id <> ALL(:muted_categories) OR tu.notification_level > 1)
       SQL
-      Latest.optional :category_mutes_with_watched_tags,
-                      category_mutes: <<~SQL
+      Latest.optional :category_mutes_with_watched_tags, category_mutes: <<~SQL
                         AND (t.category_id IS NULL OR t.category_id <> ALL(:muted_categories)
                           OR tu.notification_level > 1 OR EXISTS (
                             SELECT 1 FROM topic_tags tt
@@ -75,14 +74,12 @@ module TopicListData
                           ))
                       SQL
 
-      Latest.optional :any_muted_tag,
-                      tag_mutes: <<~SQL
+      Latest.optional :any_muted_tag, tag_mutes: <<~SQL
                         AND (NOT EXISTS (
                           SELECT 1 FROM topic_tags tt WHERE tt.topic_id = t.id AND tt.tag_id = ANY(:muted_tags)
                         ) {viewers_watch_category})
                       SQL
-      Latest.optional :all_muted_tags,
-                      tag_mutes: <<~SQL
+      Latest.optional :all_muted_tags, tag_mutes: <<~SQL
                         AND (NOT EXISTS (SELECT 1 FROM topic_tags tt WHERE tt.topic_id = t.id)
                           OR EXISTS (SELECT 1 FROM topic_tags tt WHERE tt.topic_id = t.id AND tt.tag_id <> ALL(:muted_tags))
                           {viewers_watch_category})
@@ -101,7 +98,9 @@ module TopicListData
           [nil, :without_drafts],
           [nil, :category_mutes, :category_mutes_with_watched_tags],
           [nil, :any_muted_tag, :all_muted_tags],
-        ).to_h { |parts| [parts.compact.freeze, Latest.variant(*parts.compact)] }.freeze
+        )
+          .to_h { |parts| [parts.compact.freeze, Latest.variant(*parts.compact)] }
+          .freeze
 
       TopicUsers = many <<~SQL
         SELECT topic_id, last_read_post_number, last_visited_at, notification_level,

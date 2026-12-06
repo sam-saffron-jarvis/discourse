@@ -44,6 +44,27 @@ RSpec.describe TopicQuery do
     )
   end
 
+  describe "#list_latest" do
+    it "paginates tied pins and bump times in descending ID order" do
+      timestamp = 1.day.ago
+      pins =
+        Fabricate.times(
+          2,
+          :topic,
+          bumped_at: timestamp,
+          pinned_at: timestamp,
+          pinned_globally: true,
+        )
+      unpinned = Fabricate.times(5, :topic, bumped_at: timestamp)
+
+      first = TopicQuery.new(user, per_page: 3).list_latest.topics
+      second = TopicQuery.new(user, per_page: 3, page: 1).list_latest.topics
+
+      expect(first.map(&:id)).to eq([*pins.reverse.map(&:id), unpinned.last.id])
+      expect(second.map(&:id)).to eq(unpinned.reverse.drop(1).take(3).map(&:id))
+    end
+  end
+
   describe "#list_filter" do
     it "exposes the filter fragments it could not parse" do
       topic_query = TopicQuery.new(nil, q: "status:nonsense")
