@@ -53,5 +53,110 @@ module DiscourseAssign
         end
         .to_h
     end
+
+    module TopicList
+      EMPTY_FIELDS = {}.freeze
+      Attachment = Struct.new(:can_assign, :assignments)
+
+      def self.load(page)
+        return EMPTY_FIELDS unless SiteSetting.assign_enabled? && page.ids.present?
+
+        viewer = page.viewer
+        globally_allowed =
+          AssignmentPermissions.can_assign_globally?(viewer) { viewer.belonging_to_group_ids }
+        scoped_categories =
+          AssignmentPermissions.scoped_category_ids_for_topic_list(page) if viewer &&
+          !globally_allowed
+
+        assignable_ids =
+          if globally_allowed
+            page.ids
+          elsif scoped_categories.present?
+            page.topics.filter_map do |topic|
+              topic.id if scoped_categories.include?(topic.category_id)
+            end
+          else
+            []
+          end
+        assignable_ids = assignable_ids.to_set
+
+        visible_ids = SiteSetting.assigns_public ? page.ids : assignable_ids.to_a
+        assignments =
+          if visible_ids.present?
+            TopicListQueries::Assignments.call(page.db, topic_ids: visible_ids).group_by(&:topic_id)
+          else
+            EMPTY_FIELDS
+          end
+
+        page.ids.to_h { |id| [id, Attachment.new(assignable_ids.include?(id), assignments[id])] }
+      end
+
+      def self.fields(page, topic, attachment)
+        return EMPTY_FIELDS unless attachment
+
+        fields = {}
+        fields[:can_assign] = attachment.can_assign if page.viewer
+        return fields unless attachment.assignments
+
+        direct =
+          attachment.assignments.find do |row|
+            row.target_type == "Topic" && row.target_id == topic.id
+          end
+        indirect = {}
+        attachment.assignments.each do |row|
+          next unless row.target_type == "Post" && row.post_number && row.assignee_exists
+
+          assignee =
+            if row.assigned_to_type == "User"
+              user_attributes(row)
+            else
+              Helpers.build_assigned_to_group(row, topic)
+            end
+          # The legacy list preload includes neither notes nor per-post statuses.
+          indirect[row.target_id] = {
+            assigned_to: assignee,
+            post_number: row.post_number,
+            assignment_note: nil,
+            assignment_status: nil,
+          }
+        end
+        fields[:indirectly_assigned_to] = indirect if indirect.present?
+
+        if direct&.assignee_exists
+          if direct.assigned_to_type == "User"
+            fields[:assigned_to_user] = user_attributes(direct, direct: true)
+          elsif direct.assigned_to_type == "Group"
+            fields[:assigned_to_group] = { id: direct.assigned_to_id, name: direct.name }
+          end
+        end
+        if SiteSetting.enable_assign_status && direct&.status.present?
+          fields[:assignment_status] = direct.status
+        end
+
+        fields
+      end
+
+      def self.user_attributes(row, direct: false)
+        avatar =
+          if row.assigned_to_id == Discourse::SYSTEM_USER_ID && SiteSetting.logo_small &&
+               SiteSetting.use_site_small_logo_as_system_avatar
+            Discourse.store.cdn_url(SiteSetting.logo_small.url)
+          else
+            User.avatar_template(row.username, row.uploaded_avatar_id)
+          end
+
+        # BasicUserSerializer and the indirect-assignee helper use different key orders.
+        if direct
+          fields = { id: row.assigned_to_id, username: row.username }
+          fields[:name] = row.name if SiteSetting.enable_names?
+          fields[:avatar_template] = avatar
+        else
+          fields = { username: row.username, avatar_template: avatar }
+          fields[:name] = row.name if SiteSetting.enable_names?
+        end
+        fields
+      end
+      private_class_method :user_attributes
+    end
   end
 end

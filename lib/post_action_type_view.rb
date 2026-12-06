@@ -15,16 +15,22 @@ class PostActionTypeView
     score_type
   ]
 
+  def initialize(db: nil)
+    @db = db
+  end
+
   def all_flags
     @all_flags ||=
       Discourse
         .cache
         .fetch(PostActionType::POST_ACTION_TYPE_ALL_FLAGS_KEY) do
-          Flag
-            .unscoped
-            .order(:position)
-            .pluck(ATTRIBUTE_NAMES)
-            .map { |attributes| ATTRIBUTE_NAMES.zip(attributes).to_h }
+          rows =
+            if @db
+              PostActionTypeViewQueries::AllFlags.call(@db)
+            else
+              Flag.unscoped.order(:position).pluck(ATTRIBUTE_NAMES)
+            end
+          rows.map { |attributes| ATTRIBUTE_NAMES.zip(attributes).to_h }
         end
   end
 

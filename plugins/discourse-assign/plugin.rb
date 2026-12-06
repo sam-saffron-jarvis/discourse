@@ -37,6 +37,22 @@ after_initialize do
       ]
     end
   end
+  if defined?(Qsql)
+    require_relative "lib/discourse_assign/topic_list_queries"
+
+    TopicListData.register(
+      :assign,
+      loader: DiscourseAssign::Helpers::TopicList,
+      fields: %i[
+        can_assign
+        indirectly_assigned_to
+        assigned_to_user
+        assigned_to_group
+        assignment_status
+      ],
+    )
+  end
+
   UserUpdater::OPTION_ATTR.push(:notification_level_when_assigned)
 
   reloadable_patch do |plugin|

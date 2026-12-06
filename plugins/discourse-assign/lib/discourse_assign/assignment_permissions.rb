@@ -47,6 +47,28 @@ module DiscourseAssign
         SiteSetting.assign_allowed_on_groups_map
       end
 
+      def can_assign_globally?(user)
+        return false if user.blank?
+        return true if user.admin?
+
+        allowed_group_ids = global_group_ids
+        allowed_group_ids.present? && (allowed_group_ids & yield).present?
+      end
+
+      def scoped_category_ids_for_topic_list(page)
+        group_ids = page.viewer.belonging_to_group_ids
+        return [] if group_ids.empty?
+
+        category_ids = page.topics.filter_map(&:category_id).uniq
+        return [] if category_ids.empty?
+
+        TopicListQueries::CategoryAssignGroups
+          .call(page.db, name: CATEGORY_ADDITIONAL_ASSIGN_ALLOWED_GROUPS, category_ids:)
+          .filter_map do |category_id, value|
+            category_id if (group_ids_from_value(value) & group_ids).present?
+          end
+      end
+
       def all_scoped_group_ids
         CategoryCustomField
           .where(name: CATEGORY_ADDITIONAL_ASSIGN_ALLOWED_GROUPS)

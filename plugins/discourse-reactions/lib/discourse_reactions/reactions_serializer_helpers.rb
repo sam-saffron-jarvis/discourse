@@ -85,21 +85,11 @@ module DiscourseReactions::ReactionsSerializerHelpers
             { id: reaction.reaction_value, type: reaction.reaction_type.to_sym, count: count }
           end
 
-      likes = likes_map[post.id] || 0
-
-      if likes > 0
-        reaction_likes, reactions =
-          reactions.partition { |reaction| reaction[:id] == main_reaction }
-        reactions << {
-          id: main_reaction,
-          type: :emoji,
-          count: likes + reaction_likes.sum { |reaction| reaction[:count] },
-        }
-      end
-
-      precomputed_reactions_map[post.id] = reactions.sort_by do |reaction|
-        [-reaction[:count].to_i, reaction[:id]]
-      end
+      precomputed_reactions_map[post.id] = merge_main_reaction(
+        reactions,
+        likes_map[post.id].to_i,
+        main_reaction,
+      )
       post.precomputed_reactions = precomputed_reactions_map[post.id]
     end
 
@@ -176,19 +166,20 @@ module DiscourseReactions::ReactionsSerializerHelpers
 
     likes = likes_query.count
 
-    return reactions.sort_by { |reaction| [-reaction[:count].to_i, reaction[:id]] } if likes.zero?
+    merge_main_reaction(reactions, likes, DiscourseReactions::Reaction.main_reaction_id)
+  end
 
-    # Reactions using main_reaction_id normally only have a `PostAction` record.
-    # If main_reaction_id was changed, historical `ReactionUser` rows can also
-    # exist, so fold them into the like count instead of rendering them separately.
-    reaction_likes, reactions =
-      reactions.partition { |r| r[:id] == DiscourseReactions::Reaction.main_reaction_id }
-
-    reactions << {
-      id: DiscourseReactions::Reaction.main_reaction_id,
-      type: :emoji,
-      count: likes + reaction_likes.sum { |r| r[:count] },
-    }
+  def self.merge_main_reaction(reactions, likes, main_reaction)
+    # A historical ReactionUser for the current main emoji and ordinary likes
+    # share a single counter in the UI.
+    if likes > 0
+      reaction_likes, reactions = reactions.partition { |reaction| reaction[:id] == main_reaction }
+      reactions << {
+        id: main_reaction,
+        type: :emoji,
+        count: likes + reaction_likes.sum { |reaction| reaction[:count] },
+      }
+    end
 
     reactions.sort_by { |reaction| [-reaction[:count].to_i, reaction[:id]] }
   end
@@ -312,5 +303,202 @@ module DiscourseReactions::ReactionsSerializerHelpers
         canToggle: like_action ? scope.can_delete_post_action?(like_action) : true,
       },
     }
+  end
+
+  module TopicList
+    EMPTY_FIELDS = {}.freeze
+    NO_FIRST_POST = Object.new.freeze
+
+    def self.load(page)
+      return EMPTY_FIELDS if !SiteSetting.discourse_reactions_enabled || page.first_posts.empty?
+      unless DiscoursePluginRegistry.apply_modifier(
+               :include_discourse_reactions_data_on_topic_list,
+               false,
+               page.viewer,
+             )
+        return EMPTY_FIELDS
+      end
+
+      posts = page.first_posts.values.compact
+      return page.first_posts.transform_values { NO_FIRST_POST } if posts.empty?
+
+      post_ids = posts.map(&:id)
+      viewer = page.viewer
+      viewer_id = viewer&.id
+      ignored_user_ids =
+        if viewer
+          DiscourseReactions::TopicListQueries::IgnoredUserIds.call(page.db, viewer_id:)
+        else
+          []
+        end
+      anonymous_mode = viewer&.anonymous?
+      main_reaction = DiscourseReactions::Reaction.main_reaction_id
+      like_type = PostActionType::LIKE_POST_ACTION_ID
+      types = PostActionTypeView.new(db: page.db).types if viewer
+      toggle_type = types ? types[:like] : like_type
+
+      summaries =
+        DiscourseReactions::TopicListQueries::PostReactionSummary.call(
+          page.db,
+          post_ids:,
+          viewer_id:,
+          like_type:,
+          toggle_type:,
+          ignored_user_ids:,
+          main_reaction:,
+          excluded: DiscourseReactions::Reaction.reactions_excluded_from_like,
+        ).index_by(&:post_id)
+      reactions =
+        DiscourseReactions::TopicListQueries::PostReactions.call(
+          page.db,
+          post_ids:,
+          viewer_id:,
+          ignored_user_ids:,
+        )
+      valid_emoji = known_emoji_values(page.db, reactions.map(&:reaction_value).uniq)
+      emoji_reactions = reactions.select { |row| valid_emoji.include?(row.reaction_value) }
+      reactions_by_post = emoji_reactions.group_by(&:post_id)
+      counting_as_like = DiscourseReactions::Reaction.reactions_counting_as_like
+
+      page.first_posts.transform_values do |post|
+        next NO_FIRST_POST unless post
+
+        {
+          post:,
+          summary: summaries.fetch(post.id),
+          reactions: reactions_by_post.fetch(post.id, []),
+          main_reaction:,
+          counting_as_like:,
+          anonymous_mode:,
+          types:,
+        }
+      end
+    end
+
+    def self.fields(page, topic, attachment)
+      return EMPTY_FIELDS unless attachment
+      return { op_reactions_data: nil } if attachment.equal?(NO_FIRST_POST)
+
+      post = attachment.fetch(:post)
+      summary = attachment.fetch(:summary)
+      rows = attachment.fetch(:reactions)
+      main_reaction = attachment.fetch(:main_reaction)
+      viewer = page.viewer
+      types = attachment.fetch(:types)
+      anonymous_mode = attachment.fetch(:anonymous_mode)
+      like_type = PostActionType::LIKE_POST_ACTION_ID
+      viewer_rows = rows.select(&:viewer_reacted_at)
+      reactions =
+        rows.filter_map do |row|
+          next unless row.reaction_users_count.to_i > 0 && row.visible_count.to_i > 0
+
+          { id: row.reaction_value, type: :emoji, count: row.visible_count }
+        end
+
+      current = nil
+      used_main_reaction = false
+      if viewer && !anonymous_mode
+        if (reaction = viewer_rows.find(&:reaction_users_count))
+          current = {
+            id: reaction.reaction_value,
+            type: :emoji,
+            can_undo:
+              reaction.viewer_reacted_at > SiteSetting.post_undo_action_window_mins.minutes.ago,
+          }
+        elsif summary.viewer_liked_at
+          current = {
+            id: main_reaction,
+            type: :emoji,
+            can_undo:
+              can_delete_like?(anonymous_mode, topic, types, like_type, summary.viewer_liked_at),
+          }
+        end
+
+        used_main_reaction =
+          !!summary.viewer_liked_at &&
+            viewer_rows.none? do |reaction|
+              if SiteSetting.discourse_reactions_allow_any_emoji
+                reaction.reaction_value != main_reaction
+              else
+                attachment.fetch(:counting_as_like).include?(reaction.reaction_value)
+              end
+            end
+      end
+
+      can_toggle =
+        !summary.viewer_toggled_at ||
+          can_delete_like?(anonymous_mode, topic, types, types[:like], summary.viewer_toggled_at)
+
+      {
+        op_reactions_data: {
+          id: post.id,
+          user_id: post.user_id,
+          yours: post.user_id == viewer&.id,
+          reactions:
+            DiscourseReactions::ReactionsSerializerHelpers.merge_main_reaction(
+              reactions,
+              summary.likes_count.to_i,
+              main_reaction,
+            ),
+          current_user_reaction: current,
+          current_user_used_main_reaction: used_main_reaction,
+          reaction_users_count: summary.reaction_users_count.to_i,
+          likeAction: {
+            canToggle: can_toggle,
+          },
+        },
+      }
+    end
+
+    def self.can_delete_like?(anonymous_mode, topic, types, type, created_at)
+      # The action was selected by viewer ID, so it is already the viewer's own.
+      return false if type == types[:notify_user] || type == types[:notify_moderators]
+      if topic.archived || created_at <= SiteSetting.post_undo_action_window_mins.minutes.ago
+        return false
+      end
+
+      !anonymous_mode || (SiteSetting.allow_likes_in_anonymous_mode? && type == types[:like])
+    end
+
+    def self.known_emoji_values(db, values)
+      valid = Set.new
+      possible_custom = {}
+      values.each do |value|
+        name, tone = value.match(/\A:?(.+?)(?::t([1-6]))?:?\z/).captures
+        names = [name, Emoji.resolve_alias(name)].uniq
+        if names.any? { |candidate| standard_emoji?(candidate, tone) }
+          valid << value
+        elsif !tone
+          possible_custom[value] = names
+        end
+      end
+
+      unless possible_custom.empty?
+        # Emoji.exists? may fetch AR records on a cold custom-emoji cache.
+        custom = Set.new
+        Plugin::CustomEmoji.emojis.each_value { |emojis| custom.merge(emojis.keys) }
+        if !GlobalSetting.skip_db?
+          names = possible_custom.values.flatten.uniq
+          custom.merge(DiscourseReactions::TopicListQueries::CustomEmojiNames.call(db, names:))
+        end
+        possible_custom.each do |value, names|
+          valid << value if names.any? { |name| custom.include?(name) }
+        end
+      end
+
+      valid
+    end
+
+    def self.standard_emoji?(name, tone)
+      Emoji
+        .global_emoji_cache
+        .defer_get_set(name) do
+          [Emoji.standard.find { |emoji| emoji.name == name && (!tone || emoji.tonable) }]
+        end
+        .first
+        .present?
+    end
+
+    private_class_method :can_delete_like?, :known_emoji_values, :standard_emoji?
   end
 end

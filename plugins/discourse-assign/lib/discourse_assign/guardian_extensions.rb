@@ -10,14 +10,8 @@ module DiscourseAssign
     end
 
     def can_assign_globally?
-      return false if user.blank?
       @can_assign_globally ||=
-        if user.admin?
-          true
-        else
-          allowed_group_ids = DiscourseAssign::AssignmentPermissions.global_group_ids
-          allowed_group_ids.present? && (allowed_group_ids & user.group_ids).present?
-        end
+        DiscourseAssign::AssignmentPermissions.can_assign_globally?(user) { user.group_ids }
     end
 
     private

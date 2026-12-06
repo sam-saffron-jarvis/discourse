@@ -62,6 +62,17 @@ after_initialize do
     app/jobs/scheduled/discourse_reactions/scheduled_like_synchronizer.rb
   ].each { |path| require_relative path }
 
+  if defined?(Qsql)
+    require_relative "lib/discourse_reactions/topic_list_queries"
+    require Rails.root.join("lib/post_action_type_view_queries")
+
+    TopicListData.register(
+      :reactions,
+      loader: DiscourseReactions::ReactionsSerializerHelpers::TopicList,
+      fields: %i[op_reactions_data],
+    )
+  end
+
   reloadable_patch do |plugin|
     Post.prepend DiscourseReactions::PostExtension
     PostAction.prepend DiscourseReactions::PostActionExtension
