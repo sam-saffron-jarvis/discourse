@@ -8,6 +8,17 @@ module TopicListData
       end
     end
 
+    # qsql issues these writes on Rails' lease but does not go through the
+    # adapter SQL classifier. Honor Rails' logical write-prevention role too.
+    def self.write(statement, **binds)
+      adapter = ActiveRecord::Base.lease_connection
+      raise ActiveRecord::ReadOnlyError, "Write blocked on read-only connection" if adapter.preventing_writes?
+
+      statement.call(TopicListData.db, **binds)
+    rescue PG::ReadOnlySqlTransaction => error
+      raise ActiveRecord::ReadOnlyError, error.message
+    end
+
     def self.developer_ids
       Developer.id_cache.defer_get_set("ids") do
         AuthQueries::DeveloperIds.call(TopicListData.db).to_set
@@ -211,8 +222,8 @@ module TopicListData
       end
 
       def self.log(action, record, token, info)
-        AuthQueries::TokenLog.call(
-          TopicListData.db,
+        Auth.write(
+          AuthQueries::TokenLog,
           action:,
           token_id: record&.id,
           user_id: record&.user_id,
@@ -227,12 +238,12 @@ module TopicListData
       def record_seen(token, info)
         if auth_token != token && @row.prev_auth_token == token && auth_token_seen
           changed =
-            AuthQueries::MarkUnseen.call(TopicListData.db, id:, token:, cutoff: 1.minute.ago)
+            Auth.write(AuthQueries::MarkUnseen, id:, token:, cutoff: 1.minute.ago)
           # Keep the previous seen state in this request so the client has another
           # chance to receive the current cookie, matching UserAuthToken.lookup.
           action = changed.zero? ? "prev seen token unchanged" : "prev seen token"
         elsif info&.[](:seen) && !auth_token_seen && auth_token == token
-          changed = AuthQueries::MarkSeen.call(TopicListData.db, id:, token:, now: Time.zone.now)
+          changed = Auth.write(AuthQueries::MarkSeen, id:, token:, now: Time.zone.now)
           @auth_token_seen = true if changed == 1
           action = changed.zero? ? "seen wrong token" : "seen token"
         end
@@ -258,8 +269,8 @@ module TopicListData
         user_agent = info&.[](:user_agent) || @row.user_agent
         client_ip = (info&.[](:client_ip) || @row.client_ip)&.to_s
         row =
-          AuthQueries::Rotate.call(
-            TopicListData.db,
+          Auth.write(
+            AuthQueries::Rotate,
             id:,
             user_agent:,
             client_ip:,

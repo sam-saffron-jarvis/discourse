@@ -1,6 +1,6 @@
 # Native Latest
 
-`ListController` → `Page.load` → `Topics` + page projections + registered plugin loaders → `Renderer.dump`. Queries live in `*_queries.rb`, independent of Rails boot. `TopicsQueries::VARIANTS` lists all SQL shapes; `Topics.statement_and_binds` selects one and supplies its values. No SQL is assembled in requests. Keep AR and native permission decisions together at the Guardian seam.
+`ListController` → `Page.load` → `Topics` + page projections + registered plugin loaders → `Renderer.dump`. Queries live in `*_queries.rb`, independent of Rails boot. `TopicsQueries::VARIANTS` lists all SQL shapes; `Topics.statement_and_binds` selects one and supplies its values. No SQL is assembled in requests. Use native loaders in place of relation-based `TopicQuery` or `TopicList` preload hooks; the alternate path cannot execute those hooks. Keep AR and native permission decisions together at the Guardian seam.
 
 Add a plugin field in three places:
 

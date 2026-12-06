@@ -35,6 +35,7 @@ module TopicListData
       @topic_users = rows(TopicsQueries::TopicUsers, ids, viewer: viewer.id).index_by(&:topic_id)
       @dismissed_topic_ids = rows(TopicsQueries::Dismissed, ids, viewer: viewer.id).to_set
       @first_posts = rows(TopicsQueries::FirstPosts, ids).index_by(&:topic_id)
+      ids.each { |id| @first_posts[id] = nil unless @first_posts.key?(id) }
       @categories = rows(CategoriesQueries::PageCategories, category_ids).index_by(&:id)
       @category_users = load_category_users(category_ids)
       @tags_by_topic = SiteSetting.tagging_enabled ? rows(TopicsQueries::TopicTags, ids).group_by(&:topic_id) : EMPTY_HASH
