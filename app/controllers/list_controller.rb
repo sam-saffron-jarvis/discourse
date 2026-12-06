@@ -65,6 +65,16 @@ class ListController < ApplicationController
         list_opts[:no_definitions] = true
       end
 
+      if filter == :latest && TopicListData.active?
+        list = TopicListData::Page.load(
+          viewer: current_user,
+          guardian:,
+          options: list_opts,
+          more_topics_url: construct_url_with(:next, list_opts),
+        )
+        return respond_with_list(list)
+      end
+
       list = TopicQuery.new(current_user, list_opts).public_send("list_#{filter}")
 
       if guardian.can_create_shared_draft? && @category.present?

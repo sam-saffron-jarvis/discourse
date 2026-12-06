@@ -19,7 +19,13 @@ module TopicListResponder
         )
         render "list/list"
       end
-      format.json { render_serialized(list, TopicListSerializer) }
+      format.json do
+        if list.is_a?(TopicListData::Page)
+          render json: TopicListData::Renderer.dump(list)
+        else
+          render_serialized(list, TopicListSerializer)
+        end
+      end
       format.md do
         localize_topic_list_content(list)
         title =
