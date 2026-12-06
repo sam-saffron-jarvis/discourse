@@ -49,9 +49,9 @@ module DiscourseAi
       def self.gist_group_ids(page)
         auto_groups = Group::AUTO_GROUPS
         ids = page.group_ids.to_a + [auto_groups.fetch(:logged_in_users)]
-        unless SiteSetting.granular_anonymous_and_logged_in_groups_permissions
-          ids << auto_groups.fetch(:everyone)
-        end
+        # AiAgent maps stored everyone to logged-in users when granular groups
+        # are enabled. Both forms therefore authorize this authenticated viewer.
+        ids << auto_groups.fetch(:everyone)
         if page.viewer.id == Discourse::SYSTEM_USER_ID
           ids.concat(Group.auto_groups_between(:admins, :trust_level_4))
         end

@@ -116,7 +116,10 @@ module TopicListData
       fields[:is_hot] = hot_topic_ids.include?(topic.id) if include_hot?
 
       # Latest never opts into the embedded last_poster association.
-      fields.merge!(@page.plugin_fields(topic))
+      plugin_fields = @page.plugin_fields(topic)
+      TopicListData.ordered_plugin_fields.each do |name|
+        fields[name] = plugin_fields[name] if plugin_fields.key?(name)
+      end
       fields[:posters] = @posters.render(
         poster_users,
         poster_roles,

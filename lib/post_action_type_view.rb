@@ -26,7 +26,7 @@ class PostActionTypeView
         .fetch(PostActionType::POST_ACTION_TYPE_ALL_FLAGS_KEY) do
           rows =
             if @db
-              PostActionTypeViewQueries::AllFlags.call(@db)
+              TopicListData::FlagsQueries::AllFlags.call(@db)
             else
               Flag.unscoped.order(:position).pluck(ATTRIBUTE_NAMES)
             end
